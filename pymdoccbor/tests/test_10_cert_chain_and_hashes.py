@@ -322,6 +322,9 @@ def test_element_hash_verification_rejects_namespace_absent_from_mso():
     mdoc_cbor.loads(cbor2.dumps(signed))
     assert mdoc_cbor.verify(verify_hashes=True, allow_untrusted_issuer=True) is False
     assert len(mdoc_cbor.documents_invalid) == 1
+    # Failed documents must not contribute unverified claims to disclosure_map
+    assert mdoc_cbor.disclosure_map == {}
+    assert "org.example.ns2" not in mdoc_cbor.disclosure_map
 
 
 def test_mobile_document_verify_with_hashes():

@@ -256,11 +256,24 @@ class MdocCbor:
                     clock_skew_seconds=clock_skew_seconds,
                 ):
                     self.documents.append(mso)
+                    # Defence in depth: expose claims only from documents that
+                    # verified. With verify_hashes=True that means every
+                    # disclosed namespace matched MSO valueDigests.
+                    failed_namespaces = set()
+                    if mso.hash_verification:
+                        failed_namespaces = {
+                            entry.get('namespace')
+                            for entry in mso.hash_verification.get('failed', [])
+                            if entry.get('namespace')
+                        }
+                    for namespace, claims in mso.issuersigned.namespaces.items():
+                        if namespace in failed_namespaces:
+                            continue
+                        self.disclosure_map[namespace] = self._decode_claims(
+                            claims
+                        )
                 else:
                     self.documents_invalid.append(mso)
-
-                for namespace, claims in mso.issuersigned.namespaces.items():
-                    self.disclosure_map[namespace] = self._decode_claims(claims)
 
             except Exception as e:
                 logger.error(
