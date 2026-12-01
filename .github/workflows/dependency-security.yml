@@ -7,6 +7,10 @@ on:
   pull_request:
     branches: ["*"]
 
+permissions:
+  contents: read
+  actions: read
+
 jobs:
   skip-check:
     runs-on: ubuntu-latest

@@ -111,4 +111,4 @@ def test_mobile_document_verify():
     document = mdoc.signed["documents"][0]
     doc = MobileDocument(**document)
 
-    assert doc.verify()
+    assert doc.verify(allow_untrusted_issuer=True)

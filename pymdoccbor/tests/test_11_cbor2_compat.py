@@ -43,7 +43,7 @@ def test_mso_verifier_with_cbor2_loads_roundtrip():
     reloaded = cbor2.loads(cbor2.dumps(issuer_auth))
     msov = MsoVerifier(reloaded)
     assert isinstance(msov.object, Sign1Message)
-    assert msov.verify_signature()
+    assert msov.verify_signature(allow_untrusted_issuer=True)
 
 
 def test_mobile_document_from_issuer_signed():

@@ -152,8 +152,10 @@ def test_certificate_chain_verification_untrusted():
         msov.attest_public_key([untrusted_cert])
 
 
-def test_certificate_chain_verification_skipped():
-    """Test that verification is skipped when no trusted roots provided."""
+def test_certificate_chain_verification_requires_roots():
+    """Fail closed when no trusted roots are provided."""
+    from pymdoccbor.exceptions import TrustedRootRequired
+
     mdoc = MdocCborIssuer(
         private_key=PKEY,
         alg="ES256",
@@ -171,8 +173,33 @@ def test_certificate_chain_verification_skipped():
     issuerAuth = mdoc.signed["documents"][0]["issuerSigned"]["issuerAuth"]
     msov = MsoVerifier(issuerAuth)
 
-    # Should return None and log warning
-    result = msov.attest_public_key(None)
+    with pytest.raises(TrustedRootRequired):
+        msov.attest_public_key(None)
+
+    with pytest.raises(TrustedRootRequired):
+        msov.attest_public_key([])
+
+
+def test_certificate_chain_verification_skipped_with_opt_out():
+    """Skip chain validation only when allow_untrusted_issuer=True."""
+    mdoc = MdocCborIssuer(
+        private_key=PKEY,
+        alg="ES256",
+        cert_info=CERT_DATA
+    )
+    mdoc.new(
+        data=MICOV_DATA,
+        doctype="org.micov.medical.1",
+        validity={
+            "issuance_date": "2024-12-31",
+            "expiry_date": "2050-12-31"
+        },
+    )
+
+    issuerAuth = mdoc.signed["documents"][0]["issuerSigned"]["issuerAuth"]
+    msov = MsoVerifier(issuerAuth)
+
+    result = msov.attest_public_key(None, allow_untrusted_issuer=True)
     assert result is None
 
 
@@ -244,6 +271,62 @@ def test_element_hash_verification_tampered():
     assert results['failed'][0]['reason'] == 'hash mismatch'
 
 
+def test_element_hash_verification_rejects_namespace_absent_from_mso():
+    """Disclosed IssuerSignedItems under a namespace missing from MSO valueDigests fail."""
+    mdoc = MdocCborIssuer(
+        private_key=PKEY,
+        alg="ES256",
+        cert_info=CERT_DATA
+    )
+    mdoc.new(
+        data=MICOV_DATA,
+        doctype="org.micov.medical.1",
+        validity={
+            "issuance_date": "2024-12-31",
+            "expiry_date": "2050-12-31"
+        },
+    )
+
+    signed = cbor2.loads(cbor2.dumps(mdoc.signed))
+    issuer_auth_before = cbor2.dumps(
+        signed["documents"][0]["issuerSigned"]["issuerAuth"]
+    )
+    forged = {
+        "digestID": 9003,
+        "random": b"\x02" * 16,
+        "elementIdentifier": "given_name",
+        "elementValue": "C",
+    }
+    signed["documents"][0]["issuerSigned"]["nameSpaces"]["org.example.ns2"] = [
+        cbor2.CBORTag(24, cbor2.dumps(forged))
+    ]
+    assert cbor2.dumps(
+        signed["documents"][0]["issuerSigned"]["issuerAuth"]
+    ) == issuer_auth_before
+
+    msov = MsoVerifier(signed["documents"][0]["issuerSigned"]["issuerAuth"])
+    results = msov.verify_element_hashes(
+        signed["documents"][0]["issuerSigned"]["nameSpaces"]
+    )
+    assert results['valid'] is False
+    assert any(
+        f.get('reason') == 'namespace not in MSO'
+        and f.get('namespace') == 'org.example.ns2'
+        for f in results['failed']
+    )
+
+    doc = MobileDocument(**signed["documents"][0])
+    assert doc.verify(verify_hashes=True, allow_untrusted_issuer=True) is False
+
+    mdoc_cbor = MdocCbor()
+    mdoc_cbor.loads(cbor2.dumps(signed))
+    assert mdoc_cbor.verify(verify_hashes=True, allow_untrusted_issuer=True) is False
+    assert len(mdoc_cbor.documents_invalid) == 1
+    # Failed documents must not contribute unverified claims to disclosure_map
+    assert mdoc_cbor.disclosure_map == {}
+    assert "org.example.ns2" not in mdoc_cbor.disclosure_map
+
+
 def test_mobile_document_verify_with_hashes():
     """Test MobileDocument.verify() with hash verification enabled."""
     mdoc = MdocCborIssuer(
@@ -263,8 +346,8 @@ def test_mobile_document_verify_with_hashes():
     document = mdoc.signed["documents"][0]
     doc = MobileDocument(**document)
 
-    # Verify with hash verification enabled
-    is_valid = doc.verify(verify_hashes=True)
+    # Verify with hash verification enabled (opt out of trust anchors for unit test)
+    is_valid = doc.verify(verify_hashes=True, allow_untrusted_issuer=True)
 
     assert is_valid is True
     assert doc.hash_verification is not None
@@ -292,16 +375,14 @@ def test_mobile_document_verify_without_hashes():
     doc = MobileDocument(**document)
 
     # Verify with hash verification disabled
-    is_valid = doc.verify(verify_hashes=False)
+    is_valid = doc.verify(verify_hashes=False, allow_untrusted_issuer=True)
 
     assert is_valid is True
     assert doc.hash_verification is None
 
 
 def test_mdoc_cbor_verify_with_all_features():
-    """Test MdocCbor.verify() with certificate chain and hash verification."""
-    root_cert, ds_cert, ds_key = generate_test_certificates()
-
+    """Test MdocCbor.verify() with hash verification and explicit trust opt-out."""
     mdoc = MdocCborIssuer(
         private_key=PKEY,
         alg="ES256",
@@ -320,8 +401,7 @@ def test_mdoc_cbor_verify_with_all_features():
     mdoc_cbor = MdocCbor()
     mdoc_cbor.loads(cbor2.dumps(mdoc.signed))
 
-    # Verify with hash verification (cert chain will be skipped without trusted roots)
-    is_valid = mdoc_cbor.verify(verify_hashes=True)
+    is_valid = mdoc_cbor.verify(verify_hashes=True, allow_untrusted_issuer=True)
 
     assert is_valid is True
     assert len(mdoc_cbor.documents) > 0

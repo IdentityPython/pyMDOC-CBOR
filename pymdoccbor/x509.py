@@ -23,6 +23,7 @@ def load_x509_certificates_from_bytes(data: bytes) -> list[Certificate]:
         if certs:
             return certs
     except ValueError:
+        # Not PEM (or empty PEM). Fall through to DER parsing.
         pass
 
     return [x509.load_der_x509_certificate(data)]

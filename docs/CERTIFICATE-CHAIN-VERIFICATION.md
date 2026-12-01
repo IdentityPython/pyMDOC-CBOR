@@ -4,15 +4,23 @@
 
 pyMDOC-CBOR supports comprehensive mDOC verification including:
 
-1. **X.509 Certificate Chain Verification** - Validates that mDOC documents are signed by trusted authorities
-2. **Element Hash Verification** - Ensures disclosed data elements match their cryptographic hashes in the MSO
+1. **X.509 Certificate Chain Verification** - Validates that mDOC documents are signed by trusted authorities (required by default since 1.5.0)
+2. **MSO validityInfo and docType checks** - Enforces the MSO time window and envelope/MSO docType match
+3. **Element Hash Verification** - Ensures disclosed data elements match their cryptographic hashes in the MSO
 
 ### What is Verified
 
-**Certificate Chain:**
+**Certificate Chain (required by default since 1.5.0):**
 - The Document Signer (DS) certificate is signed by a trusted root certificate
 - The DS certificate is within its validity period
 - The signature algorithm matches expectations
+
+**MSO validityInfo (ISO 18013-5 §9.3 step 5):**
+- `validFrom - skew <= now <= validUntil + skew` (default skew 60 seconds)
+- When a DS certificate is loaded, `signed` must lie within the DS certificate validity period
+
+**Envelope docType (ISO 18013-5 §9.3 step 4):**
+- The unsigned Document `docType` must match the signed MSO `docType`
 
 **Element Hashes:**
 - Each disclosed `IssuerSignedItem` matches its SHA-256 hash in the MSO's `valueDigests`
@@ -21,7 +29,34 @@ pyMDOC-CBOR supports comprehensive mDOC verification including:
 
 ## Usage
 
-### Basic Verification (Signature Only)
+### Full Verification (Required for Production)
+
+```python
+# skip in doc examples (requires device_response_bytes and iaca_cert.pem)
+from pymdoccbor.mdoc.verifier import MdocCbor
+from cryptography import x509
+from cryptography.hazmat.backends import default_backend
+
+# Load trusted root certificates (IACA certificates).
+# Certificate objects, PEM/DER bytes, and file paths are accepted.
+with open('iaca_cert.pem', 'rb') as f:
+    iaca_cert = x509.load_pem_x509_certificate(f.read(), default_backend())
+
+trusted_certs = [iaca_cert]
+
+mdoc = MdocCbor()
+mdoc.loads(device_response_bytes)
+is_valid = mdoc.verify(trusted_root_certs=trusted_certs, verify_hashes=True)
+
+if is_valid:
+    print("Document signature, certificate chain, validityInfo, docType, and hashes are valid")
+```
+
+Calling `verify()` without roots raises `TrustedRootRequired` (caught by `MdocCbor.verify`, which returns `False` and records the document as invalid).
+
+### Explicit Opt-Out of Issuer Trust Anchors
+
+Use only when the caller performs trust evaluation elsewhere:
 
 ```python
 # skip in doc examples (requires device_response_bytes from previous context)
@@ -30,33 +65,8 @@ from pymdoccbor.mdoc.verifier import MdocCbor
 mdoc = MdocCbor()
 mdoc.loads(device_response_bytes)
 
-# Verify signatures only (no certificate chain validation, but hash verification enabled)
-is_valid = mdoc.verify()
-```
-
-**Note:** This mode verifies cryptographic signatures and element hashes, but does not validate the certificate chain. A warning will be logged about certificate chain validation.
-
-### Full Verification (Recommended)
-
-```python
-# skip in doc examples (requires device_response_bytes and iaca_cert.pem)
-from pymdoccbor.mdoc.verifier import MdocCbor
-from cryptography import x509
-from cryptography.hazmat.backends import default_backend
-
-# Load trusted root certificates (IACA certificates)
-with open('iaca_cert.pem', 'rb') as f:
-    iaca_cert = x509.load_pem_x509_certificate(f.read(), default_backend())
-
-trusted_certs = [iaca_cert]
-
-# Verify with certificate chain validation AND hash verification
-mdoc = MdocCbor()
-mdoc.loads(device_response_bytes)
-is_valid = mdoc.verify(trusted_root_certs=trusted_certs, verify_hashes=True)
-
-if is_valid:
-    print("Document signature, certificate chain, and element hashes are all valid")
+# Still checks COSE signature, validityInfo, docType, and hashes
+is_valid = mdoc.verify(allow_untrusted_issuer=True)
 ```
 
 ### Verification Options
@@ -66,14 +76,14 @@ if is_valid:
 # Full verification (default)
 mdoc.verify(trusted_root_certs=trusted_certs, verify_hashes=True)
 
-# Skip hash verification (only check signatures and certificate chain)
+# Skip hash verification (only check signatures, chain, validityInfo, docType)
 mdoc.verify(trusted_root_certs=trusted_certs, verify_hashes=False)
 
-# Skip certificate chain validation (only check signatures and hashes)
-mdoc.verify(verify_hashes=True)
+# Explicitly skip issuer trust anchors (not recommended for production)
+mdoc.verify(allow_untrusted_issuer=True, verify_hashes=True)
 
-# Only signature verification (not recommended for production)
-mdoc.verify(verify_hashes=False)
+# Signature + validityInfo + docType only (not recommended for production)
+mdoc.verify(allow_untrusted_issuer=True, verify_hashes=False)
 ```
 
 ### Accessing Verification Results
@@ -366,12 +376,12 @@ except ValueError as e:
 
 ## Security Considerations
 
-1. **Always provide trusted root certificates** in production environments
+1. **Always provide trusted root certificates** in production environments (`trusted_root_certs` is required unless `allow_untrusted_issuer=True`)
 2. **Always enable hash verification** (`verify_hashes=True`) in production
 3. **Keep root certificates up to date** - expired roots will cause validation failures
-4. **Verify certificate validity dates** - the library checks `not_valid_before_utc` and `not_valid_after_utc`
+4. **Verify certificate validity dates** - the library checks DS `not_valid_before_utc` / `not_valid_after_utc` and MSO `validityInfo`
 5. **Use official IACA certificates** from trusted sources (government authorities, standards bodies)
-6. **Never skip validations** in production - warnings are for testing only
+6. **Never set `allow_untrusted_issuer=True` in production** unless the application performs equivalent issuer authentication
 7. **Check hash verification results** - a single failed hash indicates potential tampering
 
 ### Why Hash Verification Matters
@@ -416,30 +426,38 @@ is_valid = mdoc.verify(trusted_root_certs=trusted_certs)
 
 ## API Reference
 
-### `MdocCbor.verify(trusted_root_certs=None, verify_hashes=True)`
+### `MdocCbor.verify(trusted_root_certs=None, verify_hashes=True, allow_untrusted_issuer=False, now=None, clock_skew_seconds=60)`
 
 Verify all documents in the mDOC.
 
 **Parameters:**
-- `trusted_root_certs` (list, optional): List of `cryptography.x509.Certificate` objects representing trusted root certificates. If `None`, certificate chain validation is skipped.
-- `verify_hashes` (bool, optional): If `True` (default), verify element hashes against MSO valueDigests. Set to `False` to skip hash verification.
+- `trusted_root_certs` (list, optional): Trusted roots as `Certificate` objects, PEM/DER bytes, or file paths. Required unless `allow_untrusted_issuer=True`.
+- `verify_hashes` (bool, optional): If `True` (default), verify element hashes against MSO valueDigests.
+- `allow_untrusted_issuer` (bool, optional): If `True`, skip X.509 chain validation when no roots are supplied. Default `False` (fail closed).
+- `now` (datetime, optional): Evaluation time for MSO `validityInfo`. Defaults to current UTC time.
+- `clock_skew_seconds` (int, optional): Allowed skew around `validFrom` / `validUntil`. Default `60`.
 
 **Returns:**
 - `bool`: `True` if all documents are valid, `False` otherwise
 
-**Raises:**
-- `ValueError`: If certificate chain validation fails
+**Notes:**
+- Per-document failures (including missing roots, expired MSO, or docType mismatch) are recorded in `documents_invalid`.
 
-### `MobileDocument.verify(trusted_root_certs=None, verify_hashes=True)`
+### `MobileDocument.verify(trusted_root_certs=None, verify_hashes=True, allow_untrusted_issuer=False, now=None, clock_skew_seconds=60)`
 
 Verify a single document.
 
 **Parameters:**
-- `trusted_root_certs` (list, optional): List of trusted root certificates
-- `verify_hashes` (bool, optional): If `True` (default), verify element hashes
+- Same as `MdocCbor.verify`
 
 **Returns:**
 - `bool`: `True` if the document is valid, `False` otherwise
+
+**Raises:**
+- `TrustedRootRequired`: If no roots are supplied and `allow_untrusted_issuer` is false
+- `MsoValidityError`: If MSO `validityInfo` is outside the allowed window
+- `DocTypeMismatchError`: If envelope `docType` does not match the signed MSO `docType`
+- `ValueError`: If certificate chain validation fails
 
 ### `MsoVerifier.verified_root`
 
@@ -473,18 +491,20 @@ Verify element hashes against MSO valueDigests.
 **Returns:**
 - `dict`: Verification results with keys: `valid`, `total`, `verified`, `failed`
 
-## Backward Compatibility
-
-Both verification features are fully backward compatible:
+## Breaking Changes in 1.5.0
 
 **Certificate Chain Verification:**
-- Existing code that calls `verify()` without `trusted_root_certs` will continue to work
-- A warning message will be logged recommending to enable chain validation
+- Calling `verify()` without `trusted_root_certs` now fails closed
+- Callers that intentionally skip issuer trust must pass `allow_untrusted_issuer=True`
+- Root inputs may be `Certificate`, PEM/DER bytes, or paths
+
+**Additional checks always run after a successful signature:**
+- MSO `validityInfo` (`validFrom` / `validUntil`, optional `signed` vs DS cert)
+- Envelope `docType` vs signed MSO `docType`
 
 **Hash Verification:**
-- Enabled by default (`verify_hashes=True`)
-- Can be disabled by passing `verify_hashes=False` for backward compatibility
-- Does not break existing code
+- Still enabled by default (`verify_hashes=True`)
+- Can be disabled by passing `verify_hashes=False`
 
 ## Complete Example
 

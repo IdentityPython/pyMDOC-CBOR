@@ -43,7 +43,7 @@ def test_mso_verifier_verify_signatures():
 
     msov = MsoVerifier(issuerAuth)
 
-    assert msov.verify_signature()
+    assert msov.verify_signature(allow_untrusted_issuer=True)
 
 
 def test_mso_verifier_payload_as_cbor():

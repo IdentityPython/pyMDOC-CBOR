@@ -35,7 +35,7 @@ def test_mdoc_cbor_creation():
 
     mdocp = MdocCbor()
     mdocp.loads(data)
-    mdocp.verify()
+    mdocp.verify(allow_untrusted_issuer=True)
 
     assert mdoc
     assert "org.micov.medical.1" in mdocp.disclosure_map
