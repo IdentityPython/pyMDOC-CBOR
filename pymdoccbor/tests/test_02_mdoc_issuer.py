@@ -22,7 +22,7 @@ def extract_mso(mdoc: dict):
 
 
 def test_mso_writer():
-    validity = {"issuance_date": "2025-01-17", "expiry_date": "2025-11-13"}
+    validity = {"issuance_date": "2025-01-17", "expiry_date": "2030-11-13"}
     msoi = MsoIssuer(
         data=PID_DATA,
         private_key=PKEY,
@@ -45,7 +45,7 @@ def test_mso_writer():
 
 
 def test_mdoc_issuer():
-    validity = {"issuance_date": "2025-01-17", "expiry_date": "2025-11-13"}
+    validity = {"issuance_date": "2025-01-17", "expiry_date": "2030-11-13"}
     mdoci = MdocCborIssuer(
         private_key=PKEY,
         alg="ES256",
@@ -73,7 +73,7 @@ def test_mdoc_issuer():
     mdocp = MdocCbor()
     aa = cbor2.dumps(mdoc)
     mdocp.loads(aa)
-    assert mdocp.verify() is True
+    assert mdocp.verify(allow_untrusted_issuer=True) is True
 
     mdoci.dump()
     mdoci.dumps()
@@ -89,7 +89,7 @@ def test_mdoc_issuer():
 
 
 def test_mdoc_issuer_EdDSA():
-    validity = {"issuance_date": "2025-01-17", "expiry_date": "2025-11-13"}
+    validity = {"issuance_date": "2025-01-17", "expiry_date": "2030-11-13"}
     mdoci = MdocCborIssuer(
         private_key=PKEY,
         alg="ES256",
@@ -117,7 +117,7 @@ def test_mdoc_issuer_EdDSA():
     mdocp = MdocCbor()
     aa = cbor2.dumps(mdoc)
     mdocp.loads(aa)
-    assert mdocp.verify() is True
+    assert mdocp.verify(allow_untrusted_issuer=True) is True
 
     mdoci.dump()
     mdoci.dumps()
@@ -133,7 +133,7 @@ def test_mdoc_issuer_EdDSA():
 
 
 def test_mdoc_issuer_RSA():
-    validity = {"issuance_date": "2025-01-17", "expiry_date": "2025-11-13"}
+    validity = {"issuance_date": "2025-01-17", "expiry_date": "2030-11-13"}
     mdoci = MdocCborIssuer(
         private_key=PKEY,
         alg="ES256",
@@ -161,7 +161,7 @@ def test_mdoc_issuer_RSA():
     mdocp = MdocCbor()
     aa = cbor2.dumps(mdoc)
     mdocp.loads(aa)
-    assert mdocp.verify() is True
+    assert mdocp.verify(allow_untrusted_issuer=True) is True
 
     mdoci.dump()
     mdoci.dumps()

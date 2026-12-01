@@ -1,14 +1,17 @@
 # Aligns with https://github.com/eu-digital-identity-wallet/pyMDOC-CBOR
 import binascii
 import logging
-from typing import List
+from datetime import datetime
+from typing import List, Sequence
 
 import cbor2
 
-from pymdoccbor.exceptions import InvalidMdoc
+from pymdoccbor.exceptions import DocTypeMismatchError, InvalidMdoc
 from pymdoccbor.mdoc.exceptions import (NoDocumentTypeProvided,
                                         NoSignedDocumentProvided)
 from pymdoccbor.mdoc.issuersigned import IssuerSigned
+from pymdoccbor.mso.verifier import DEFAULT_CLOCK_SKEW_SECONDS
+from pymdoccbor.x509 import X509ChainSource
 
 logger = logging.getLogger('pymdoccbor')
 
@@ -77,21 +80,52 @@ class MobileDocument:
             )
         )
 
-    def verify(self, trusted_root_certs: list = None, verify_hashes: bool = True) -> bool:
+    def verify(
+        self,
+        trusted_root_certs: Sequence[X509ChainSource] | None = None,
+        verify_hashes: bool = True,
+        allow_untrusted_issuer: bool = False,
+        now: datetime | None = None,
+        clock_skew_seconds: int = DEFAULT_CLOCK_SKEW_SECONDS,
+    ) -> bool:
         """
-        Verify the document signature and optionally element hashes
+        Verify the document signature, MSO validityInfo, docType, and optionally hashes.
 
         Args:
-            trusted_root_certs: List of trusted root certificates for chain validation
+            trusted_root_certs: Trusted root certificates (Certificate, PEM/DER
+                bytes, or paths). Required unless allow_untrusted_issuer.
             verify_hashes: If True, also verify element hashes against MSO
-        :return: bool: True if the signature is valid, False otherwise
+            allow_untrusted_issuer: Skip issuer chain validation when no roots
+            now: Evaluation time for validityInfo (UTC)
+            clock_skew_seconds: Allowed skew for validityInfo checks
+        :return: bool: True if the document is valid, False otherwise
         """
-        # Verify signature
-        self.is_valid = self.issuersigned.issuer_auth.verify_signature(trusted_root_certs)
+        issuer_auth = self.issuersigned.issuer_auth
+
+        # Verify signature (and issuer trust anchors unless explicitly skipped)
+        self.is_valid = issuer_auth.verify_signature(
+            trusted_root_certs,
+            allow_untrusted_issuer=allow_untrusted_issuer,
+        )
+
+        if self.is_valid:
+            # ISO 18013-5 §9.3 step 5 — MSO validityInfo
+            issuer_auth.verify_validity_info(
+                now=now,
+                clock_skew_seconds=clock_skew_seconds,
+            )
+
+            # ISO 18013-5 §9.3 step 4 — envelope docType must match MSO
+            mso_doctype = issuer_auth.payload_as_dict.get("docType")
+            if mso_doctype != self.doctype:
+                raise DocTypeMismatchError(
+                    f"Envelope docType {self.doctype!r} does not match "
+                    f"MSO docType {mso_doctype!r}"
+                )
 
         # Verify element hashes if requested
         if verify_hashes and self.is_valid:
-            hash_results = self.issuersigned.issuer_auth.verify_element_hashes(
+            hash_results = issuer_auth.verify_element_hashes(
                 self.issuersigned.namespaces
             )
             self.hash_verification = hash_results
@@ -181,14 +215,24 @@ class MdocCbor:
 
         return decoded_claims
 
-    def verify(self, trusted_root_certs: list = None, verify_hashes: bool = True) -> bool:
+    def verify(
+        self,
+        trusted_root_certs: Sequence[X509ChainSource] | None = None,
+        verify_hashes: bool = True,
+        allow_untrusted_issuer: bool = False,
+        now: datetime | None = None,
+        clock_skew_seconds: int = DEFAULT_CLOCK_SKEW_SECONDS,
+    ) -> bool:
         """
         Verify signatures of all documents contained in the mdoc
 
         Args:
-            trusted_root_certs: List of trusted root certificates (x509.Certificate objects)
-                               for chain validation. If None, skips chain validation.
+            trusted_root_certs: Trusted root certificates (Certificate objects,
+                PEM/DER bytes, or paths). Required unless allow_untrusted_issuer.
             verify_hashes: If True, also verify element hashes against MSO valueDigests
+            allow_untrusted_issuer: Skip issuer chain validation when no roots
+            now: Evaluation time for validityInfo (UTC)
+            clock_skew_seconds: Allowed skew for validityInfo checks
         :return: bool: True if all signatures are valid, False otherwise
         """
         cdict = self.data_as_cbor_dict
@@ -204,7 +248,13 @@ class MdocCbor:
             mso = MobileDocument(**doc)
 
             try:
-                if mso.verify(trusted_root_certs, verify_hashes):
+                if mso.verify(
+                    trusted_root_certs,
+                    verify_hashes,
+                    allow_untrusted_issuer=allow_untrusted_issuer,
+                    now=now,
+                    clock_skew_seconds=clock_skew_seconds,
+                ):
                     self.documents.append(mso)
                 else:
                     self.documents_invalid.append(mso)

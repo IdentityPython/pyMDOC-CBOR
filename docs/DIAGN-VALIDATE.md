@@ -245,7 +245,7 @@ key = CoseKey.from_dict(cbor2.loads(cbor2.loads(ia[2]).value)['deviceKeyInfo']['
 # OR BETTER
 decoded = Sign1Message.decode(cbor2.dumps(cbor2.CBORTag(18, value=ia)))
 # decoded.key = key
-# decoded.verify_signature()
+# decoded.verify_signature(allow_untrusted_issuer=True)
 
 # x509 certificate chain is here
 decoded.uhdr
@@ -280,7 +280,7 @@ COSEKEY_HAZMAT_CRV_MAP = {
 key = EC2Key(crv=COSEKEY_HAZMAT_CRV_MAP[_key.curve.name], x=_key.public_numbers().x.to_bytes(32, 'big'))
 
 decoded.key = key
-decoded.verify_signature()
+decoded.verify_signature(allow_untrusted_issuer=True)
 ````
 
 

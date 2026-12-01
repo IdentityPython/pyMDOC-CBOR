@@ -37,21 +37,6 @@ def test_MdocCborIssuer_new_single():
     assert mdoc.signed['documents'][0]['docType'] == 'org.micov.medical.1'
     assert mdoc.signed['documents'][0]['issuerSigned']['nameSpaces']['org.micov.medical.1'][0].tag == 24
 
-# TODO: restore multiple documents support
-# def test_MdocCborIssuer_new_multiple():
-#     micov_data = {"doctype": "org.micov.medical.1", "data": MICOV_DATA}
-#     pid_data = {"doctype": "eu.europa.ec.eudiw.pid.1", "data": PID_DATA}
-#     mdoc.new(
-#         doctype="org.micov.medical.1",
-#         data=[micov_data, pid_data],
-#         validity={"issuance_date": "2024-12-31", "expiry_date": "2050-12-31"},
-#         # devicekeyinfo=PKEY  # TODO
-#     )
-#     assert mdoc.signed['version'] == '1.0'
-#     assert mdoc.signed['documents'][0]['docType'] == 'org.micov.medical.1'
-#     assert mdoc.signed['documents'][1]['docType'] == 'eu.europa.ec.eudiw.pid.1'
-
-
 def test_MdocCborIssuer_dump():
     dump = mdoc.dump()
 

@@ -74,6 +74,6 @@ encoded = msg.encode()
 
 decoded = Sign1Message.decode(encoded)
 decoded.key = cose_key
-decoded.verify_signature()
+decoded.verify_signature(allow_untrusted_issuer=True)
 
 ````

@@ -76,6 +76,5 @@ mdoc = mdoci.new(
     },
 )
 
-mdoc
 mdoci.dump()
 mdoci.dumps()
