@@ -271,6 +271,59 @@ def test_element_hash_verification_tampered():
     assert results['failed'][0]['reason'] == 'hash mismatch'
 
 
+def test_element_hash_verification_rejects_namespace_absent_from_mso():
+    """Disclosed IssuerSignedItems under a namespace missing from MSO valueDigests fail."""
+    mdoc = MdocCborIssuer(
+        private_key=PKEY,
+        alg="ES256",
+        cert_info=CERT_DATA
+    )
+    mdoc.new(
+        data=MICOV_DATA,
+        doctype="org.micov.medical.1",
+        validity={
+            "issuance_date": "2024-12-31",
+            "expiry_date": "2050-12-31"
+        },
+    )
+
+    signed = cbor2.loads(cbor2.dumps(mdoc.signed))
+    issuer_auth_before = cbor2.dumps(
+        signed["documents"][0]["issuerSigned"]["issuerAuth"]
+    )
+    forged = {
+        "digestID": 9003,
+        "random": b"\x02" * 16,
+        "elementIdentifier": "given_name",
+        "elementValue": "C",
+    }
+    signed["documents"][0]["issuerSigned"]["nameSpaces"]["org.example.ns2"] = [
+        cbor2.CBORTag(24, cbor2.dumps(forged))
+    ]
+    assert cbor2.dumps(
+        signed["documents"][0]["issuerSigned"]["issuerAuth"]
+    ) == issuer_auth_before
+
+    msov = MsoVerifier(signed["documents"][0]["issuerSigned"]["issuerAuth"])
+    results = msov.verify_element_hashes(
+        signed["documents"][0]["issuerSigned"]["nameSpaces"]
+    )
+    assert results['valid'] is False
+    assert any(
+        f.get('reason') == 'namespace not in MSO'
+        and f.get('namespace') == 'org.example.ns2'
+        for f in results['failed']
+    )
+
+    doc = MobileDocument(**signed["documents"][0])
+    assert doc.verify(verify_hashes=True, allow_untrusted_issuer=True) is False
+
+    mdoc_cbor = MdocCbor()
+    mdoc_cbor.loads(cbor2.dumps(signed))
+    assert mdoc_cbor.verify(verify_hashes=True, allow_untrusted_issuer=True) is False
+    assert len(mdoc_cbor.documents_invalid) == 1
+
+
 def test_mobile_document_verify_with_hashes():
     """Test MobileDocument.verify() with hash verification enabled."""
     mdoc = MdocCborIssuer(

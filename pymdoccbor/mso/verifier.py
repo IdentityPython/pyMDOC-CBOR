@@ -375,11 +375,38 @@ class MsoVerifier:
         }
 
         for namespace, items in namespaces.items():
-            if namespace not in value_digests:
-                logger.warning(f"Namespace {namespace} not found in MSO valueDigests")
+            namespace_digests = value_digests.get(namespace)
+            if namespace_digests is None:
+                # ISO 18013-5 §9.3.1 step 3: every disclosed IssuerSignedItem must
+                # match a digest in the MSO. A namespace absent from valueDigests
+                # cannot satisfy that requirement.
+                logger.error(f"Namespace {namespace} not found in MSO valueDigests")
+                results['valid'] = False
+                for item_bytes in items:
+                    results['total'] += 1
+                    failed = {
+                        'namespace': namespace,
+                        'reason': 'namespace not in MSO',
+                    }
+                    try:
+                        item_bytes_raw = (
+                            cbor2.dumps(item_bytes)
+                            if isinstance(item_bytes, cbor2.CBORTag)
+                            else item_bytes
+                        )
+                        item_data = cbor2.loads(item_bytes_raw)
+                        if isinstance(item_data, cbor2.CBORTag) and item_data.tag == 24:
+                            item_content = cbor2.loads(item_data.value)
+                        else:
+                            item_content = item_data
+                        failed['digestID'] = item_content.get('digestID')
+                        failed['elementIdentifier'] = item_content.get(
+                            'elementIdentifier'
+                        )
+                    except Exception:
+                        pass
+                    results['failed'].append(failed)
                 continue
-
-            namespace_digests = value_digests[namespace]
 
             for item_bytes in items:
                 results['total'] += 1
