@@ -37,6 +37,7 @@ def test_MdocCborIssuer_new_single():
     assert mdoc.signed['documents'][0]['docType'] == 'org.micov.medical.1'
     assert mdoc.signed['documents'][0]['issuerSigned']['nameSpaces']['org.micov.medical.1'][0].tag == 24
 
+
 def test_MdocCborIssuer_dump():
     dump = mdoc.dump()
 

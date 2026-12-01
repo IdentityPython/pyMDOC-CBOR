@@ -12,12 +12,9 @@ from pycose.keys import EC2Key
 from pycose.messages import Sign1Message
 
 from pymdoccbor import settings
-from pymdoccbor.exceptions import (
-    MsoValidityError,
-    MsoX509ChainNotFound,
-    TrustedRootRequired,
-    UnsupportedMsoDataFormat,
-)
+from pymdoccbor.exceptions import (MsoValidityError, MsoX509ChainNotFound,
+                                   TrustedRootRequired,
+                                   UnsupportedMsoDataFormat)
 from pymdoccbor.tools import bytes2CoseSign1, cborlist2CoseSign1
 from pymdoccbor.x509 import X509ChainSource, load_x509_certificates_from_source
 
@@ -403,8 +400,11 @@ class MsoVerifier:
                         failed['elementIdentifier'] = item_content.get(
                             'elementIdentifier'
                         )
-                    except Exception:
-                        pass
+                    except Exception as e:
+                        logger.debug(
+                            f"Could not enrich failed item metadata for "
+                            f"namespace {namespace}: {e}"
+                        )
                     results['failed'].append(failed)
                 continue
 
